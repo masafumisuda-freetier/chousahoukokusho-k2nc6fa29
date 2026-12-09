@@ -179,15 +179,21 @@
       </div>
       <div class="field m-full"><label>店舗所在地</label><input id="shopAddr" placeholder="例:長野県安曇野市…"></div>
     </div>
-    <div class="row">
+    <div class="row" id="medalRateRow">
       <div class="field"><label>メダル貸出(枚/1,000円)</label><input type="number" id="rateKashi" value="50" min="1" oninput="calcTotals()"></div>
       <div class="field"><label>メダル交換(枚/1,000円)</label><input type="number" id="rateModoshi" placeholder="例:56" min="1" oninput="calcTotals()"></div>
       <div class="field wide"><span class="hint" id="rateHint">例:50枚貸し・56枚交換なら「50」「56」と入力(メダル1枚 ≒ 1000÷56 = 17.86円で換算)</span></div>
+    </div>
+    <div class="row" id="tamaRateRow" style="display:none">
+      <div class="field"><label>玉貸出(玉/1,000円)</label><input type="number" id="rateTamaKashi" value="250" min="1" oninput="calcTotals()"></div>
+      <div class="field"><label>玉交換(玉/1,000円)</label><input type="number" id="rateTamaModoshi" placeholder="例:280" min="1" oninput="calcTotals()"></div>
+      <div class="field wide"><span class="hint" id="tamaRateHint">例:4円パチンコで250玉貸し・280玉交換なら「250」「280」と入力(玉1個 ≒ 1000÷280 = 3.57円で換算)</span></div>
     </div>
   </fieldset>
 
   <fieldset>
     <legend>調査台データ(複数追加できます)</legend>
+    <p class="hint" style="margin-bottom:10px">台ごとに「スロット」「パチンコ」を選べます。パチンコを選ぶと、入力欄が玉・回転数に切り替わります。</p>
     <div id="machines"></div>
     <datalist id="machineList"></datalist>
     <button type="button" class="add" onclick="addMachine()">+ 台を追加</button>
@@ -357,9 +363,11 @@ function collectDraft(){
     sentAt: currentDraftSentAt,
     fields: {purpose:gv('purpose'), surveyDate:gv('surveyDate'),
              dept:gv('dept'), staffName:gv('staffName'), shopName:gv('shopName'), shopAddr:gv('shopAddr'),
-             rateKashi:gv('rateKashi'), rateModoshi:gv('rateModoshi')},
+             rateKashi:gv('rateKashi'), rateModoshi:gv('rateModoshi'),
+             rateTamaKashi:gv('rateTamaKashi'), rateTamaModoshi:gv('rateTamaModoshi')},
     slots: Array.from(document.querySelectorAll('#timeslots .ts-row')).map(r=>({s:r.querySelector('.ts-start').value, e:r.querySelector('.ts-end').value})),
     machines: Array.from(document.querySelectorAll('#machines .card')).map(c=>({
+      type:machineType(c),
       name:c.querySelector('.m-name').value, no:c.querySelector('.m-no').value,
       cash:c.querySelector('.m-cash').value, medin:c.querySelector('.m-medin').value,
       medout:c.querySelector('.m-medout').value, games:c.querySelector('.m-games').value,
@@ -386,11 +394,13 @@ function restoreDraft(d){
   currentDraftSentAt = d.sentAt || null;
   const f = d.fields||{};
   const setV = (id,v)=>{ const el=document.getElementById(id); if(el && v!==undefined && v!==null && v!=='') el.value=v; };
-  ['purpose','surveyDate','dept','staffName','shopName','shopAddr','rateKashi','rateModoshi'].forEach(k=>{
+  const FIELD_IDS = ['purpose','surveyDate','dept','staffName','shopName','shopAddr','rateKashi','rateModoshi','rateTamaKashi','rateTamaModoshi'];
+  FIELD_IDS.forEach(k=>{
     document.getElementById(k).value = '';
   });
   document.getElementById('rateKashi').value = '50';
-  ['purpose','surveyDate','dept','staffName','shopName','shopAddr','rateKashi','rateModoshi'].forEach(k=>setV(k,f[k]));
+  document.getElementById('rateTamaKashi').value = '250';
+  FIELD_IDS.forEach(k=>setV(k,f[k])); // 旧形式の下書き(玉の換金率なし)は既定値のまま
   if(!f.surveyDate) document.getElementById('surveyDate').valueAsDate = new Date();
   document.getElementById('timeslots').innerHTML = '';
   let slots = d.slots;
@@ -402,6 +412,7 @@ function restoreDraft(d){
     addMachine();
     const c = document.querySelector('#machines .card:last-child');
     const q = (cls,v)=>{ if(v!==undefined && v!==null) c.querySelector(cls).value=v; };
+    setMachineType(c, md.type); // 旧形式の下書き(種別なし)はスロット扱い
     q('.m-name',md.name); q('.m-no',md.no); q('.m-cash',md.cash); q('.m-medin',md.medin);
     q('.m-medout',md.medout); q('.m-games',md.games); q('.m-memo',md.memo);
     c._photos = (md.photos||[]).map(p=> typeof p==='string' ? {data:p,type:'台データ写真'} : p);
@@ -421,10 +432,11 @@ function restoreDraft(d){
   calcTotals();
 }
 function resetForm(){
-  ['purpose','shopName','shopAddr','rateModoshi'].forEach(id=>{ document.getElementById(id).value=''; });
+  ['purpose','shopName','shopAddr','rateModoshi','rateTamaModoshi'].forEach(id=>{ document.getElementById(id).value=''; });
   document.getElementById('timeslots').innerHTML = '';
   addTimeslot();
   document.getElementById('rateKashi').value = '50';
+  document.getElementById('rateTamaKashi').value = '250';
   document.getElementById('surveyDate').valueAsDate = new Date();
   document.getElementById('machines').innerHTML = ''; addMachine();
   document.getElementById('trips').innerHTML = ''; addTrip();
@@ -653,6 +665,8 @@ function onShopInput(){
     if(info.addr) document.getElementById('shopAddr').value = info.addr;
     if(info.kashi) document.getElementById('rateKashi').value = info.kashi;
     if(info.modoshi) document.getElementById('rateModoshi').value = info.modoshi;
+    if(info.tamaKashi) document.getElementById('rateTamaKashi').value = info.tamaKashi;
+    if(info.tamaModoshi) document.getElementById('rateTamaModoshi').value = info.tamaModoshi;
     badge.style.display = 'block';
     calcTotals();
   }else{
@@ -726,14 +740,52 @@ function medalValue(){
   const per = modoshi > 0 ? modoshi : (kashi > 0 ? kashi : 50);
   return 1000 / per; // メダル1枚の円価値
 }
+function ballValue(){
+  const modoshi = parseFloat(document.getElementById('rateTamaModoshi').value);
+  const kashi = parseFloat(document.getElementById('rateTamaKashi').value);
+  const per = modoshi > 0 ? modoshi : (kashi > 0 ? kashi : 250);
+  return 1000 / per; // 玉1個の円価値
+}
+/* 台の種別(スロット=slot / パチンコ=pachinko)。medIn・medOut はパチンコでは玉数を表す */
+function machineType(c){
+  const r = c.querySelector('.m-type:checked');
+  return r && r.value === 'pachinko' ? 'pachinko' : 'slot';
+}
+const TYPE_LABEL = {slot:'スロット', pachinko:'パチンコ'};
+const UNIT = {slot:'枚', pachinko:'玉'};
+function setMachineType(c, type){
+  const t = type === 'pachinko' ? 'pachinko' : 'slot';
+  const r = c.querySelector(`.m-type[value="${t}"]`);
+  if(r) r.checked = true;
+  applyMachineType(c);
+}
+function applyMachineType(c){
+  const p = machineType(c) === 'pachinko';
+  c.querySelector('.lb-medin').textContent  = p ? '持ち玉投資(玉)' : 'メダル投資(枚)';
+  c.querySelector('.lb-medout').textContent = p ? '回収玉(玉)' : '回収メダル(枚)';
+  c.querySelector('.lb-games').textContent  = p ? '総回転数' : '総ゲーム数';
+}
+function onMachineTypeChange(radio){
+  applyMachineType(radio.closest('.card'));
+  calcTotals();
+}
+function updateRateRows(){
+  const cards = Array.from(document.querySelectorAll('#machines .card'));
+  const hasP = cards.some(c=>machineType(c)==='pachinko');
+  const hasS = cards.some(c=>machineType(c)==='slot');
+  document.getElementById('tamaRateRow').style.display = hasP ? '' : 'none';
+  document.getElementById('medalRateRow').style.display = (hasS || !hasP) ? '' : 'none';
+  return {hasP, hasS};
+}
 function machineCalc(c){
-  const mv = medalValue();
+  const type = machineType(c);
+  const mv = type === 'pachinko' ? ballValue() : medalValue();
   const cash   = parseFloat(c.querySelector('.m-cash').value)||0;
   const medIn  = parseFloat(c.querySelector('.m-medin').value)||0;
   const medOut = parseFloat(c.querySelector('.m-medout').value)||0;
   const invY = cash + Math.round(medIn * mv);   // 投資額(円) 小数点以下四捨五入
   const retY = Math.round(medOut * mv);          // 回収額(円) 小数点以下四捨五入
-  return {cash, medIn, medOut, invY, retY};
+  return {type, cash, medIn, medOut, invY, retY};
 }
 
 /* ---------- 調査時間帯(複数対応) ---------- */
@@ -766,20 +818,26 @@ function getTimeslots(){
 }
 
 /* ---------- 台データ ---------- */
+let mSeq = 0;
 function addMachine(){
+  const id = ++mSeq;
   const div = document.createElement('div');
   div.className = 'card';
   div.innerHTML = `
     <button type="button" class="del" onclick="this.parentElement.remove();calcTotals()">削除</button>
+    <div class="checkline" style="margin-bottom:10px;padding-right:56px">
+      <label class="chip"><input type="radio" class="m-type" name="mtype${id}" value="slot" checked onchange="onMachineTypeChange(this)"> スロット</label>
+      <label class="chip"><input type="radio" class="m-type" name="mtype${id}" value="pachinko" onchange="onMachineTypeChange(this)"> パチンコ</label>
+    </div>
     <div class="row">
       <div class="field m-full" style="flex:2"><label>機種名(一度使うと記憶されます)</label><input class="m-name" list="machineList" placeholder="例:○○○○" autocomplete="off"></div>
       <div class="field"><label>台番号</label><input class="m-no" placeholder="例:1234"></div>
     </div>
     <div class="row">
       <div class="field"><label>現金投資(円)</label><input type="number" class="m-cash" min="0" step="100" oninput="calcTotals()"></div>
-      <div class="field"><label>メダル投資(枚)</label><input type="number" class="m-medin" min="0" oninput="calcTotals()"></div>
-      <div class="field"><label>回収メダル(枚)</label><input type="number" class="m-medout" min="0" oninput="calcTotals()"></div>
-      <div class="field"><label>総ゲーム数</label><input type="number" class="m-games" min="0"></div>
+      <div class="field"><label class="lb-medin">メダル投資(枚)</label><input type="number" class="m-medin" min="0" oninput="calcTotals()"></div>
+      <div class="field"><label class="lb-medout">回収メダル(枚)</label><input type="number" class="m-medout" min="0" oninput="calcTotals()"></div>
+      <div class="field"><label class="lb-games">総ゲーム数</label><input type="number" class="m-games" min="0"></div>
     </div>
     <div class="row">
       <div class="field wide"><label>備考(挙動や調査内容)</label><input class="m-memo" placeholder="例:サンプル投稿で送信した内容等"></div>
@@ -843,6 +901,9 @@ function calcTotals(){
   const mv = medalValue();
   document.getElementById('rateHint').textContent =
     `メダル1枚 ≒ ${mv.toFixed(2)}円で換算します(金額は小数点以下を四捨五入)`;
+  document.getElementById('tamaRateHint').textContent =
+    `玉1個 ≒ ${ballValue().toFixed(2)}円で換算します(金額は小数点以下を四捨五入)`;
+  updateRateRows();
   let inv=0, ret=0;
   document.querySelectorAll('#machines .card').forEach(c=>{
     const m = machineCalc(c);
@@ -882,12 +943,23 @@ function buildReport(){
   const modoshi = parseFloat(g('rateModoshi'))||kashi;
   const mv = medalValue();
   const rateStr = `${kashi}枚貸し・${modoshi}枚交換/1,000円(メダル1枚 ≒ ${mv.toFixed(2)}円で換算)`;
+  const tamaKashi = parseFloat(g('rateTamaKashi'))||250;
+  const tamaModoshi = parseFloat(g('rateTamaModoshi'))||tamaKashi;
+  const tamaRateStr = `${tamaKashi}玉貸し・${tamaModoshi}玉交換/1,000円(玉1個 ≒ ${ballValue().toFixed(2)}円で換算)`;
+  const {hasP, hasS} = updateRateRows(); // この報告にパチンコ台・スロット台があるか
 
-  /* 店舗を記憶(住所+換金率) */
+  /* 店舗を記憶(住所+換金率)。この報告で使わなかった種別の換金率は、前回の記憶を残す */
   const sName = normShop(g('shopName'));
   const sAddr = g('shopAddr').trim();
   if(sName){
-    shops[sName] = {addr: sAddr, kashi: kashi, modoshi: modoshi};
+    const prevRaw = findShop(sName);
+    const prev = (prevRaw && typeof prevRaw === 'object') ? prevRaw : {};
+    const rec = {addr: sAddr};
+    if(hasS || !hasP){ rec.kashi = kashi; rec.modoshi = modoshi; }
+    else{ if(prev.kashi) rec.kashi = prev.kashi; if(prev.modoshi) rec.modoshi = prev.modoshi; }
+    if(hasP){ rec.tamaKashi = tamaKashi; rec.tamaModoshi = tamaModoshi; }
+    else{ if(prev.tamaKashi) rec.tamaKashi = prev.tamaKashi; if(prev.tamaModoshi) rec.tamaModoshi = prev.tamaModoshi; }
+    shops[sName] = rec;
     saveShops();
     refreshShopList();
   }
@@ -911,6 +983,11 @@ function buildReport(){
       photoFigs += `<figure style="margin:0;text-align:center"><img src="${p.data}" style="height:190px;max-width:45vw;width:auto;border:1px solid #333"><figcaption style="font-size:11px">No.${idx+1} ${esc(mName)} ${p.type}${j+1}</figcaption></figure>`;
     });
     const evMachine = Object.keys(typeCount).map(t=>`${t}×${typeCount[t]}`).join('、');
+    const isP = m.type === 'pachinko';
+    const games = c.querySelector('.m-games').value;
+    /* スプシ用:既存の項目名と並びは変えない(受け取り側を壊さないため)。
+       パチンコ台は、既存の「メダル投資(枚)」「回収メダル(枚)」「総G数」に玉数・回転数を入れ、
+       備考の先頭に【パチンコ】を付ける。種別などの新しい項目は末尾に足す。 */
     daiList.push({
       台No: idx+1,
       機種名: mName,
@@ -921,25 +998,32 @@ function buildReport(){
       '投資額(円)': m.invY,
       '回収額(円)': m.retY,
       '収支(円)': m.retY - m.invY,
-      総G数: c.querySelector('.m-games').value,
-      備考: memo,
+      総G数: games,
+      備考: isP ? `【パチンコ】${memo}` : memo,
       添付証憑: evMachine,
-      写真: ph.map(p=>p.data)
+      写真: ph.map(p=>p.data),
+      種別: TYPE_LABEL[m.type],
+      単位: UNIT[m.type],
+      '持ち玉投資(玉)': isP ? m.medIn : '',
+      '回収玉(玉)': isP ? m.medOut : '',
+      総回転数: isP ? games : ''
     });
     if(memo) memoList.push(`<b>No.${idx+1} ${esc(mName)}${mNo?'(台'+esc(mNo)+')':''}</b>:${esc(memo)}`);
-    const invNote = m.medIn>0 ? `<br><span style="font-size:10.5px">(現金${yen(m.cash)}+メダル${m.medIn}枚)</span>` : '';
-    const retNote = m.medOut>0 ? `<br><span style="font-size:10.5px">(${m.medOut}枚)</span>` : '';
+    const u = UNIT[m.type];
+    const invNote = m.medIn>0 ? `<br><span style="font-size:10.5px">(現金${yen(m.cash)}+${isP?'持ち玉':'メダル'}${m.medIn}${u})</span>` : '';
+    const retNote = m.medOut>0 ? `<br><span style="font-size:10.5px">(${m.medOut}${u})</span>` : '';
     machineRows += `<tr>
       <td>${idx+1}</td>
+      ${hasP?`<td>${TYPE_LABEL[m.type]}</td>`:''}
       <td class="l">${esc(mName)}</td>
       <td>${esc(mNo)}</td>
       <td class="r">${yen(m.invY)}${invNote}</td>
       <td class="r">${yen(m.retY)}${retNote}</td>
       <td class="r">${yen(m.retY - m.invY)}</td>
-      <td class="r">${esc(c.querySelector('.m-games').value)}</td>
+      <td class="r">${esc(games)}</td>
     </tr>`;
   });
-  if(!machineRows) machineRows = `<tr><td colspan="7" class="l">記載なし</td></tr>`;
+  if(!machineRows) machineRows = `<tr><td colspan="${hasP?8:7}" class="l">記載なし</td></tr>`;
 
   let trip=0, tripRows='';
   document.querySelectorAll('#trips .card').forEach((c,idx)=>{
@@ -980,16 +1064,17 @@ function buildReport(){
       <tr><th>調査目的</th><td>${esc(g('purpose'))}</td></tr>
       <tr><th>調査日時</th><td>${jdate(g('surveyDate'))}　${timeRange}</td></tr>
       <tr><th>調査先店舗</th><td>${esc(sName)}${sAddr?'(所在地:'+esc(sAddr)+')':''}</td></tr>
-      <tr><th>メダル換金率</th><td>${rateStr}</td></tr>
+      ${(hasS || !hasP)?`<tr><th>メダル換金率</th><td>${rateStr}</td></tr>`:''}
+      ${hasP?`<tr><th>玉換金率</th><td>${tamaRateStr}</td></tr>`:''}
     </table>
 
     <div class="pb">
     <p class="sec-title">1. 調査台データ</p>
     <table class="grid">
-      <thead><tr><th>No.</th><th>機種名</th><th>台番号</th><th>投資額(円)</th><th>回収額(円)</th><th>収支(円)</th><th>総G数</th></tr></thead>
+      <thead><tr><th>No.</th>${hasP?'<th>種別</th>':''}<th>機種名</th><th>台番号</th><th>投資額(円)</th><th>回収額(円)</th><th>収支(円)</th><th>${hasP?(hasS?'総G数/総回転数':'総回転数'):'総G数'}</th></tr></thead>
       <tbody>${machineRows}
       <tr style="background:#f7f8fa;font-weight:600">
-        <td colspan="3">合計</td>
+        <td colspan="${hasP?4:3}">合計</td>
         <td class="r">${yen(inv)}</td><td class="r">${yen(ret)}</td><td class="r">${yen(net)}</td>
         <td></td>
       </tr></tbody>
@@ -1055,12 +1140,17 @@ function buildReport(){
     店舗名: sName,
     店舗所在地: sAddr,
     調査目的: g('purpose'),
-    換金率: `${kashi}枚貸し/${modoshi}枚交換`,
+    換金率: [
+      (hasS || !hasP) ? `${kashi}枚貸し/${modoshi}枚交換` : '',
+      hasP ? `${tamaKashi}玉貸し/${tamaModoshi}玉交換` : ''
+    ].filter(Boolean).join(' ・ '),
     台: daiList,
     '交通費(円)': trip,
     交通費詳細: tripDetail.join(' | '),
     添付証憑: evStr,
     写真枚数: totalPhotos,
+    種別: [hasS?'スロット':'', hasP?'パチンコ':''].filter(Boolean).join('・'),
+    玉換金率: hasP ? `${tamaKashi}玉貸し/${tamaModoshi}玉交換` : '',
     _sent: false
   };
   setSheetStatus('', true);
